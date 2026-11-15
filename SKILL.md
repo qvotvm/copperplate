@@ -67,6 +67,8 @@ Do not claim arbitrary natural-language parsing happens inside the JS kit. The a
 
 ## Animation and validation
 
+For moving pictures and shader backgrounds, use [kit/gravure.mjs](kit/gravure.mjs) and read [references/gravure.md](references/gravure.md). The WebGL2 module anchors rulings to the scene, follows curved forms and filters fine strokes for film. Start from `examples/gravure/index.html` and run `scripts/phone-check.mjs` on the encoded output. Keep `kit/hatch.mjs` for path-based certificate and SVG work.
+
 The HTML opens with the finished plate. Engrave replays it, Seek works in both directions, and reduced motion holds the finished plate. `window.__ready` resolves after fonts load. `window.__seek(seconds)` reconstructs state directly; `window.__frame(n)` seeks at 30 fps. Every path uses its measured length and stroke-dashoffset; lettering uses a measured left-to-right clip. Categories get fixed shares of the duration, so the vignette is always the long middle act. No noise, clock or random seed affects output.
 
 `scripts/audit.mjs` measures actual browser text boxes, line weights, invalid paths, closed and bounded frames, duplicate IDs, bundled font availability, declared inks, raster ink coverage, and four tone checks: the title must be at least 30 percent ink, the border at least 35, the vignette between 12 and 60, the body under 35, and vignette strokes must use at least three widths. It writes JSON and a PNG. It does not judge anatomy, period accuracy or beauty. Read the PNG, including a 4x close-up of the vignette.

@@ -8,7 +8,8 @@ export async function browser({ width = 1600, height = 1000, scale = 1 } = {}) {
   const chrome = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].filter(Boolean).find(existsSync);
   if (!chrome) throw new Error('Chrome not found. Set CHROME_PATH to a Chrome or Chromium executable.');
   const profile = mkdtempSync(join(tmpdir(), 'copperplate-'));
-  const child = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+  // Software WebGL keeps shader pages renderable without depending on a physical GPU.
+  const child = spawn(chrome, ['--headless=new', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
   let socket;
   const close = async () => { socket?.close(); child.kill('SIGTERM'); await Promise.race([new Promise(r => child.once('exit', r)), delay(1000)]); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); };
   try {
@@ -42,7 +43,8 @@ export async function browser({ width = 1600, height = 1000, scale = 1 } = {}) {
       return result.result.value;
     };
     const open = async file => {
-      await send('Page.navigate', { url: pathToFileURL(resolve(file)).href });
+      const url = String(file).startsWith('file:') ? new URL(file).href : pathToFileURL(resolve(file)).href;
+      await send('Page.navigate', { url });
       for (let i = 0; i < 200; i++) {
         if (await evaluate('document.readyState === "complete" && !!window.__ready')) { await evaluate('window.__ready'); return; }
         if (errors.length) throw new Error(errors.join('\n'));

@@ -36,11 +36,26 @@ node scripts/render.mjs out/railway.html out/railway.mp4 --duration 15
 To rebuild and verify all seven source examples:
 
 ```sh
-node --test scripts/geometry.test.mjs
+node --test scripts/*.test.mjs
 node scripts/build-examples.mjs
 node scripts/verify.mjs
 ```
 
-Read the [skill instructions](SKILL.md), [kit API](references/kit.md), [vignette vocabulary](references/vignettes.md) and [engraving study](references/engraving-study/README.md). Generated examples and videos are not stored in the repository.
+Read the [skill instructions](SKILL.md), [kit API](references/kit.md), [vignette vocabulary](references/vignettes.md) and [engraving study](references/engraving-study/README.md). Generated certificate examples and videos are not stored in the repository.
+
+## Gravure for film
+
+![Flat ruling at left and gravure at right, day above and night below](assets/gravure-before-after.jpg)
+
+Engrave moving pictures with the [gravure module](kit/gravure.mjs).
+Lines follow the form, swell in shade and stay attached as the camera moves.
+The standalone WebGL2 study draws a domed hall, clouds and water in day or night.
+Read the [technique and phone checks](references/gravure.md) before exporting a film.
+
+```sh
+node scripts/render.mjs examples/gravure/index.html out/gravure.png --width 1920 --height 1080 --time 4
+node scripts/render.mjs examples/gravure/index.html out/gravure.mp4 --width 1920 --height 1080 --duration 12
+node scripts/phone-check.mjs out/gravure.mp4 --times 0,3,6,9 --out out/gravure-phone
+```
 
 Code and drawings are [MIT](LICENSE). Bundled fonts retain their [SIL Open Font License](assets/fonts/OFL.txt).
