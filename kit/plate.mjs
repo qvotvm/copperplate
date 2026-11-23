@@ -1,11 +1,15 @@
 import { f, rect, ellipse, polyline } from './geometry.mjs';
 import { hatch } from './hatch.mjs';
+import { palette } from './palette.mjs';
 export const escapeXML = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
-const fonts = { serif: 'PlateSerif', display: 'PlateDisplay', script: 'PlateScript' };
+const fonts = { serif: 'PlateSerif', display: 'PlateDisplay', script: 'PlateScript', mono: 'PlateMono' };
 
 // An ordered recorder of engraving strokes. Items are serialised in order; categories sort the animation.
 export class Plate {
-  constructor({ ink = '#132636', ink2, paper = '#f3ecd8', width = 1600, height = 1000, grain = true, press = false } = {}) {
+  // palette names a preset from kit/palette.mjs; ink, ink2 and paper given next to it override the preset.
+  constructor({ palette: preset, ink, ink2, paper, width = 1600, height = 1000, grain = true, press = false } = {}) {
+    const tones = preset ? palette(preset) : {};
+    ink ??= tones.ink ?? '#132636'; ink2 ??= tones.ink2; paper ??= tones.paper ?? '#f3ecd8';
     Object.assign(this, { ink, ink2, paper, width, height, grain, press });
     this.items = []; this.clips = []; this.defs = []; this.shapes = [];
   }
@@ -27,6 +31,17 @@ export class Plate {
     if (outline) this.path(shape.d, { weight: outline === true ? 1.05 : outline, category, ink });
     return this;
   }
+  // A single-colour mark (a monogram or logo from an SVG file with a viewBox), top-left at (x, y), `size` units wide.
+  // Every colour except mask black and white becomes the ink (or the paper); its ids are scoped per mark.
+  // A mark is printed, not engraved: it carries no data-engrave and appears whole. The SVG must come from a trusted file.
+  mark(svg, x, y, size, { fill = 'ink', ink, category = 'lettering' } = {}) {
+    const vb = /viewBox="\s*(-?[\d.]+)[\s,]+(-?[\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/.exec(svg);
+    if (!vb) throw new Error('A mark needs a viewBox');
+    const body = svg.replace(/^[\s\S]*?<svg\b[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+    const n = this.items.filter(i => i.kind === 'mark').length;
+    this.items.push({ kind: 'mark', body, x, y, scale: size / Number(vb[3]), origin: [Number(vb[1]), Number(vb[2])], fill, ink, category, n });
+    return this;
+  }
   rectangle(x, y, w, h, options) { return this.path(rect(x, y, w, h).d, options); }
   oval(x, y, rx, ry, options) { return this.path(ellipse(x, y, rx, ry).d, options); }
   def(d) { const id = `def-${this.defs.length}`; this.defs.push({ id, d }); return id; }
@@ -37,7 +52,7 @@ export class Plate {
   }
   colour(name, ink) { return name === 'paper' ? this.paper : name === 'none' ? 'none' : ink === 2 && this.ink2 ? this.ink2 : this.ink; }
   svg(fontCSS = '', prefix = '') {
-    const textAttributes = it => `${it.path ? '' : `x="${f(it.x)}" y="${f(it.y)}" `}font-size="${it.size}" letter-spacing="${it.tracking}" font-weight="${it.bold ? 700 : 400}" font-family="${fonts[it.font] ?? fonts.serif}" text-anchor="${it.anchor}"${it.textLength ? ` textLength="${it.textLength}" lengthAdjust="spacingAndGlyphs"` : ''}${it.rotate ? ` transform="rotate(${it.rotate} ${f(it.x)} ${f(it.y)})"` : ''}`;
+    const textAttributes = it => `${it.path ? '' : `x="${f(it.x)}" y="${f(it.y)}" `}font-size="${it.size}" letter-spacing="${it.tracking}" font-weight="${it.bold ? 700 : 400}" font-family="${fonts[it.font] ?? fonts.serif}" text-anchor="${it.anchor}"${it.textLength ? ` textLength="${it.textLength}" lengthAdjust="spacingAndGlyphs"` : ''}${it.matrix ? ` transform="matrix(${it.matrix.map(f).join(' ')})"` : it.rotate ? ` transform="rotate(${it.rotate} ${f(it.x)} ${f(it.y)})"` : ''}`;
     const textBody = it => it.path ? `<textPath href="#${prefix}${it.path}"${it.startOffset != null ? ` startOffset="${it.startOffset}"` : ''}>${escapeXML(it.text)}</textPath>` : escapeXML(it.text);
     const clips = this.clips.map(c => `<clipPath id="${prefix}${c.id}">${c.text ? `<text ${textAttributes(c.text)}>${textBody(c.text)}</text>` : `<path d="${c.d}" clip-rule="evenodd"/>`}</clipPath>`).join('');
     const defs = this.defs.map(d => `<path id="${prefix}${d.id}" d="${d.d}" fill="none"/>`).join('');
@@ -52,6 +67,13 @@ export class Plate {
       if (key && !open) { parts.push(`<g clip-path="url(#${prefix}${it.clip})"${it.translate ? ` transform="translate(${it.translate.join(' ')})"` : ''}>`); open = key; }
       const stroke = it.stroke ?? 'ink', paperish = it.stroke === 'paper' || it.fill === 'paper';
       const common = `data-engrave="${index}" data-category="${it.category}" stroke-width="${it.weight ?? 0}"${it.translate && !key ? ` transform="translate(${it.translate.join(' ')})"` : ''}${paperish ? ' data-paper="true"' : ''}`;
+      if (it.kind === 'mark') {
+        const scope = `${prefix}mark-${it.n}-`, colour = this.colour(it.fill, it.ink), [ox, oy] = it.origin;
+        const body = it.body.replace(/\bid="([^"]+)"/g, (_, v) => `id="${scope}${v}"`).replace(/url\(#([^)]+)\)/g, (_, v) => `url(#${scope}${v})`).replace(/href="#([^"]+)"/g, (_, v) => `href="#${scope}${v}"`)
+          .replace(/\b(fill|stroke)="(?!none")([^"]+)"/g, (m, attr, v) => /^(#fff|#ffffff|#000|#000000|white|black)$/i.test(v) ? m : `${attr}="${colour}"`);
+        parts.push(`<g transform="translate(${f(it.x)} ${f(it.y)}) scale(${f(it.scale)})${ox || oy ? ` translate(${f(-ox)} ${f(-oy)})` : ''}" data-category="${it.category}" data-mark="true" fill="${colour}" stroke="none">${body}</g>`);
+        return;
+      }
       if (it.kind === 'knockout') parts.push(`<path ${common} data-knockout="true" d="${it.d}" fill="${this.paper}" stroke="none" fill-rule="evenodd"/>`);
       else if (it.kind === 'path') parts.push(`<path ${common} d="${it.d}"${stroke !== 'ink' || it.ink === 2 ? ` stroke="${this.colour(stroke, it.ink)}"` : ''}${it.frame ? ' data-frame="true"' : ''}/>`);
       else parts.push(`<text ${common}${it.label ? ' data-label="true"' : ''} ${textAttributes(it)} fill="${this.colour(it.fill, it.ink)}" stroke="${this.colour(it.stroke, it.ink)}"${it.clip ? ` clip-path="url(#${prefix}${it.clip})"` : ''}>${textBody(it)}</text>`);

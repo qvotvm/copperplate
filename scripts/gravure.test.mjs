@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rule, engr, GRAVURE_GLSL, GRAVURE_DEFAULTS, gravureGLSL } from '../kit/gravure.mjs';
+import { rule, engr, flatEngr, GRAVURE_GLSL, GRAVURE_DEFAULTS, gravureGLSL } from '../kit/gravure.mjs';
 
 test('rule is monotonic in ink share at every phase and pixel pitch', () => {
   for (const fw of [0, .001, .05, .12, .2, .27, .34, .8, 2]) for (let j = -20; j <= 20; j++) {
@@ -69,7 +69,7 @@ test('options parameterize both GLSL defines and CPU swelling without mutation',
   }
 });
 test('GLSL provides the reusable helpers and the standalone demo embeds it exactly', () => {
-  for (const name of ['rule', 'engr', 'gravureDensity', 'planeCoords', 'sphereCoords', 'sphereNormal', 'cylinderCoords', 'cylinderNormal',
+  for (const name of ['rule', 'engr', 'flatEngr', 'gravureDensity', 'planeCoords', 'sphereCoords', 'sphereNormal', 'cylinderCoords', 'cylinderNormal',
     'skyCoord', 'waterCoord', 'formShade', 'cloudBank', 'cloudTone', 'sunburst', 'contour', 'reflectionPoint', 'reflectionGate', 'paperGrain']) {
     assert.match(GRAVURE_GLSL, new RegExp(`(?:float|vec[234]) ${name}\\(`));
   }
@@ -77,4 +77,19 @@ test('GLSL provides the reusable helpers and the standalone demo embeds it exact
   const html = readFileSync(new URL('../examples/gravure/index.html', import.meta.url), 'utf8');
   assert.equal(html.match(/<script id="gravure-glsl" type="x-shader\/x-fragment">\n([\s\S]*?)<\/script>/)[1], GRAVURE_GLSL + '\n');
   assert.doesNotMatch(html, /<script[^>]+src=|<link[^>]+href=|\bfetch\(/);
+});
+
+test('flat baseline uses only the primary width curve across thresholds and options', () => {
+  for (const options of [{}, { paperThreshold: .1, primarySlope: .8, primaryMax: .4, minStroke: 1.2 }]) {
+    const o = { ...GRAVURE_DEFAULTS, ...options };
+    for (const s of [-1, 0, .035, .04, .5, .8, 1, 2]) for (const u of [-1.5, -.1, 0, .25, .5, .9, 2.5]) for (const fw of [0, .01, .12, .27, .34, 1]) {
+      assert.equal(flatEngr(s, u, fw, options), rule(u, Math.max(0, Math.min(o.primaryMax, (s - o.paperThreshold) * o.primarySlope)), fw, options));
+    }
+  }
+  assert.throws(() => flatEngr(.5, .5, .1, { unknown: 1 }));
+});
+test('harbor embeds the kit verbatim and stays local and deterministic', () => {
+  const html = readFileSync(new URL('../examples/gravure-harbor/index.html', import.meta.url), 'utf8');
+  assert.equal(html.match(/<script id="gravure-glsl" type="x-shader\/x-fragment">\n([\s\S]*?)<\/script>/)[1], GRAVURE_GLSL + '\n');
+  assert.doesNotMatch(html, /<script[^>]+src=|<link[^>]+href=|\bfetch\(|Math\.random|Date\.now|requestAnimationFrame/);
 });

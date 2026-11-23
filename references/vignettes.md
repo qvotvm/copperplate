@@ -34,6 +34,10 @@ Tone is density, width, crossing families and dropout at once. If a surface read
 
 **Server** (`archive`): a ruled oval vault, orbit curves, three cabinets with lit tops, dark crosshatched sides and ruled fronts, rows of modules with vent slots and indicator circles, feet, looped cables and a reflection band.
 
+## Feather and wing
+
+`featherShape(spec)` returns the outline, shaft and edge functions of one feather: a bent shaft with a bare quill, two vanes of unequal width and a rounded tip. `feather(p, spec)` draws it: barbs leave the shaft and curl toward the tip, one vane sits in shade, the root is darker, lit barbs stop short of the edge, and `splits` cuts a few barbs short where the vane has parted. `wing(p, spec)` hangs flight feathers from an arm curve, lays three rows of coverts over their roots and closes the leading edge with a heavy line; `mirror` draws the other wing and `rotate` turns it about the shoulder. Pass `ink: 2, lineInk: 1` to print the barbs in the second ink and keep outlines in the first. On a large plate raise `spacing` and `weight` together (8 and 2 for a feather a thousand units long) so the barbs survive a phone-width view.
+
 ## New subject review
 
 At 1x, is the subject recognisable without reading the title? At 4x, does a mechanical or anatomical detail explain each dark region? Does light come from one direction across the whole drawing? Is there paper inside the forms, not only around them? Does the sky fade before it reaches the edge of the slot? The validator measures tone and swell; it cannot see a malformed eagle. Look at the close-up.

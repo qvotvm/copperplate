@@ -106,12 +106,19 @@ writeFileSync(file, html.replace(/(<script id="gravure-glsl" type="x-shader\/x-f
 JS
 ```
 
+The harbor study at `examples/gravure-harbor/index.html?look=dusk` uses the same helpers for a lighthouse, moored boat, masonry, rope coils and gulls. Use `?look=night` for pale ink on a dark plate. It exposes the same ready and seek hooks.
+
+The hall study accepts `?flat=1` with either look. It keeps the camera, scene, light and tone, then uses `flatEngr(s, u, fw)` with the horizontal plane coordinate throughout. Only the primary tone-to-width curve contributes; contours and crossing families are omitted. The JS twin accepts the same options as `engr`.
+
 ## Check the phone encode
 
 ```sh
-node scripts/phone-check.mjs out/gravure.mp4 --times 0,3,6,9,11.9 --out out/gravure-phone
+node scripts/render.mjs "file://$(pwd)/examples/gravure/index.html?flat=1" out/gravure-flat.mp4 --width 1920 --height 1080 --fps 30 --duration 12
+node scripts/phone-check.mjs out/gravure.mp4 --baseline out/gravure-flat.mp4 --strict --times 0,3,6,9,11.9 --out out/gravure-phone
 node scripts/phone-check.mjs out/frames --fps 30 --times 0,3,6 --out out/frames-phone
 ```
+
+`--baseline` takes the flat MP4 of the same shot, dimensions and timing. Both inputs are encoded and sampled identically. Baseline artifacts live in the output's `baseline/` directory. Each JSON frame records `aliasingIndex`, `baselineAliasingIndex`, `delta` (gravure minus baseline) and `pass`. `--strict` exits nonzero if any gravure score is above 6 or above its baseline; without a baseline it enforces only the absolute limit. A failed comparison still retains its JSON and images.
 
 The second form reads PNG files in numeric filename order; use zero-padded sequential names and one resolution. `--fps` is required for a sequence and supplies its input frame rate. MP4 timestamps retain their source timing. All requested times must be within the encoded clip. `FFMPEG_PATH` overrides the ffmpeg executable. No npm packages are used.
 
@@ -126,3 +133,21 @@ Use these pass criteria for a local review:
 3. During playback of the encoded camera move, lines stay attached to forms without crawling, flashing or reversing apparent direction. Check the densest horizon and deepest crosshatching as well as the first frame.
 
 A low index does not waive the visual checks. If a frame scores higher than its flat-ruled baseline or above 6, increase pitches, simplify the third family or strengthen filtering for the actual delivery size, then re-encode and measure again. Retain the original module defaults unless the shot calls for an explicit override.
+
+## Engrave an image
+
+`kit/gravure-image.mjs` engraves a raster: a photo, a scan or a generated plate. The image supplies tone only. Line work comes from the same `engr` rulings, with three families, the form field taken from a blurred copy of the image, and the same paper grain.
+
+```sh
+node scripts/gravure-image.mjs in.png out.png                 # white line on deep, 1080 high
+node scripts/gravure-image.mjs in.jpg out.png --mode day      # ink on ivory
+node scripts/gravure-image.mjs in.jpg out.png --palette box   # paper and line from kit/palette.mjs
+node scripts/gravure-image.mjs plate.png out.png --no-lift    # source is already bright line work
+node scripts/gravure-image.mjs in.png out.html                # standalone page for render.mjs or film
+```
+
+Before ruling, `levels(lum)` sets a black point and a white point at the 2nd and 99.5th percentiles. When the 75th percentile still sits below 0.45 after the stretch, a gamma lifts it to 0.45, clamped to 0.45..1. A dark warm photo opens up instead of keeping only its highlights. A bright plate keeps gamma 1. `lift(l, levels)` is the CPU twin of the shader's `liftTone`. Tone is sampled from mip 2.2, so fine hatching in the source does not beat against our rulings. Source text and numbers do not survive this pass, and should not be asked of it.
+
+`--palette` (or `imageGravurePage(src, { palette })`) takes a preset name from `kit/palette.mjs` or `{ paper, ink }`. The lighter of the two decides the tone map: `night`, `box` and `frost` cut a light line into dark paper, `bond` and `ledger` print dark ink on a light sheet. A `--mode` that contradicts the palette is an error. A day palette prints a dark source as a dense inked field, so give it a light source or stay with a night palette. The second ink is not used here: an image plate is one line on one paper. `imageTones({ mode, palette })` returns `{ paper, ink, night }` for a page that sets its own background.
+
+If the output is public, record the source next to it: model or camera, prompt, date and what was changed. Say "generated and engraved with copperplate", not "drawn".

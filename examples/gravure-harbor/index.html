@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravure harbor study</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #d6ccba; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #error { position: absolute; inset: 2em; color: #182d37; }
+</style>
+<canvas aria-label="An engraved lighthouse on a breakwater with a moored boat, rope coils and gulls at dusk"></canvas>
+<p id="error" hidden></p>
+<!-- The shader below is generated from kit/gravure.mjs. The test checks equality. -->
+<script id="gravure-glsl" type="x-shader/x-fragment">
+#define GRAVURE_SKY_PITCH 8.0
+#define GRAVURE_FORM_PITCH 6.5
+#define GRAVURE_CYLINDER_PITCH 7.0
+#define GRAVURE_HELIX_PITCH 6.0
+#define GRAVURE_PLANE_PITCH 7.0
+#define GRAVURE_WATER_PITCH 11.0
+#define GRAVURE_PAPER_THRESHOLD 0.035
+#define GRAVURE_SECOND_THRESHOLD 0.5
+#define GRAVURE_THIRD_THRESHOLD 0.8
+#define GRAVURE_PRIMARY_SLOPE 1.3
+#define GRAVURE_SECOND_SLOPE 1.55
+#define GRAVURE_THIRD_SLOPE 2.0
+#define GRAVURE_PRIMARY_MAX 0.8
+#define GRAVURE_SECOND_MAX 0.62
+#define GRAVURE_THIRD_MAX 0.45
+#define GRAVURE_MIN_STROKE 0.84
+#define GRAVURE_MOIRE_START 0.2
+#define GRAVURE_MOIRE_END 0.34
+#define GRAVURE_WATER_DEPTH 0.15
+#define GRAVURE_WATER_SCALE 0.6
+#define GRAVURE_CONTOUR_WIDTH 1.1
+
+// Insert after #version 300 es and the fragment shader's precision declaration.
+float rule(float u, float w, float fw) {
+  if (w <= .003) return 0.;
+  float f = max(fw, 1e-4), d = abs(fract(u) - .5) / f, hw = w * .5 / f;
+  float a = clamp(hw * 2.4, 0., 1.);
+  hw = max(hw, GRAVURE_MIN_STROKE * .5);
+  return mix(clamp(hw - d + .5, 0., 1.) * a, w, smoothstep(GRAVURE_MOIRE_START, GRAVURE_MOIRE_END, fw));
+}
+float engr(float s, float u1, float f1, float u2, float f2, float u3, float f3) {
+  float w1 = clamp((s - GRAVURE_PAPER_THRESHOLD) * GRAVURE_PRIMARY_SLOPE, 0., GRAVURE_PRIMARY_MAX);
+  float w2 = clamp((s - GRAVURE_SECOND_THRESHOLD) * GRAVURE_SECOND_SLOPE, 0., GRAVURE_SECOND_MAX);
+  float w3 = clamp((s - GRAVURE_THIRD_THRESHOLD) * GRAVURE_THIRD_SLOPE, 0., GRAVURE_THIRD_MAX);
+  return max(max(rule(u1, w1, f1), rule(u2, w2, f2)), rule(u3, w3, f3));
+}
+float gravureDensity(float zb, float pitch) { return 1080. * zb / pitch; }
+float flatEngr(float s, float u, float fw) {
+  return rule(u, clamp((s - GRAVURE_PAPER_THRESHOLD) * GRAVURE_PRIMARY_SLOPE, 0., GRAVURE_PRIMARY_MAX), fw);
+}
+vec2 planeCoords(vec2 p, float zb) { return p * gravureDensity(zb, GRAVURE_PLANE_PITCH); }
+// Local p, ellipse radii. Arc length closes up at the limb.
+vec2 sphereCoords(vec2 p, vec2 radii, float zb) {
+  vec2 q = p / radii;
+  float lat = asin(clamp(q.y, -1., 1.));
+  float lon = asin(clamp(q.x / sqrt(max(1. - q.y * q.y, .03)), -1., 1.));
+  return vec2(lon, lat) * radii * gravureDensity(zb, GRAVURE_FORM_PITCH);
+}
+vec3 sphereNormal(vec2 p, vec2 radii) {
+  vec2 q = p / radii;
+  return normalize(vec3(q, sqrt(max(1. - dot(q, q), 1e-6))));
+}
+// Rotate into local coordinates first: local y is the cylinder axis.
+vec3 cylinderCoords(vec2 p, float radius, float helixLead, float zb) {
+  float angle = asin(clamp(p.x / radius, -1., 1.));
+  return vec3(angle * radius * gravureDensity(zb, GRAVURE_CYLINDER_PITCH),
+    (p.y + angle / 3.14159265 * helixLead) * gravureDensity(zb, GRAVURE_HELIX_PITCH),
+    p.y * gravureDensity(zb, GRAVURE_CYLINDER_PITCH));
+}
+vec3 cylinderNormal(float across, float radius) {
+  float angle = asin(clamp(across / radius, -1., 1.));
+  return vec3(sin(angle), 0., cos(angle));
+}
+float skyCoord(float height, float graduation, float zb) {
+  float g = max(graduation, 1e-4);
+  return g * log(1. + max(height, 0.) / g) * gravureDensity(zb, GRAVURE_SKY_PITCH);
+}
+float waterCoord(float depth, float zb) {
+  return gravureDensity(zb, GRAVURE_WATER_PITCH) * GRAVURE_WATER_SCALE * log(1. + max(depth, 0.) / GRAVURE_WATER_DEPTH);
+}
+float formShade(vec3 normal, vec3 light, float lit, float shaded) {
+  return mix(shaded, lit, max(0., dot(normalize(normal), normalize(light))));
+}
+float gravureHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gravureNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(gravureHash(i), gravureHash(i + vec2(1, 0)), f.x),
+    mix(gravureHash(i + vec2(0, 1)), gravureHash(i + vec2(1, 1)), f.x), f.y);
+}
+// Puffs joined to a flat base. Negative distance is inside the bank.
+float cloudBank(vec2 p, vec2 c, float width, float radius, float seed) {
+  float d = 1e3;
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i), k = fi / 6. - .5;
+    float r = radius * (.6 + .55 * gravureHash(vec2(fi, seed))) * (1. - abs(k));
+    d = min(d, length((p - vec2(c.x + k * width, c.y + r * .3)) * vec2(.75, 1.)) - r);
+  }
+  return max(d, c.y - p.y);
+}
+float cloudTone(vec2 p, vec2 c, float width, float radius, float seed, bool night) {
+  float d = cloudBank(p, c, width, radius, seed);
+  float underside = 1. - smoothstep(-radius * .75, 0., cloudBank(p + vec2(-radius * .25, radius * .8), c, width, radius, seed));
+  float rim = smoothstep(-radius * .3, 0., d) * (1. - underside);
+  return night ? .03 + .45 * rim : .015 + .62 * underside;
+}
+// A single 1.1 px contour, with a one-pixel coverage ramp across each edge.
+float contour(float distance, float px) {
+  return clamp(GRAVURE_CONTOUR_WIDTH * .5 + .5 - abs(distance) / max(px, 1e-8), 0., 1.);
+}
+// Local p; alternating long/short rays taper to zero. px is scene units per pixel.
+float sunburst(vec2 p, float radius, float longRay, float shortRay, float count, float px, float zb) {
+  float r = length(p), u = (atan(p.y, p.x) / 6.2831853 + .5) * count;
+  float end = mix(shortRay, longRay, mod(floor(u), 2.));
+  float root = radius * 1.2;
+  float width = .2 * smoothstep(root, root + radius * .12, r) * (1. - smoothstep(root + radius * .12, end, r));
+  float rays = rule(u, width, count / 6.2831853 * px / max(r, 1e-4));
+  float discU = p.y * gravureDensity(zb, GRAVURE_SKY_PITCH);
+  float disc = rule(discU, .16, fwidth(discU)) * (1. - smoothstep(-px, px, r - radius));
+  return max(max(disc, rays), contour(r - radius, px));
+}
+// Per-line slip and a smooth noise gate. Neither helper depends on frame time.
+vec2 reflectionPoint(vec2 p, float uWater, float slip) {
+  float line = floor(uWater), depth = max(-p.y, 0.);
+  float shift = (gravureHash(vec2(line, 1.)) - .5) * slip * (1. + depth * 4.) * smoothstep(0., .06, depth);
+  return vec2(p.x + shift, -p.y);
+}
+float reflectionGate(float x, float uWater, float zb) {
+  float line = floor(uWater);
+  float n = gravureNoise(vec2(x * 1080. * zb / 46. + gravureHash(vec2(line, 9.)) * 40., line * .71));
+  return smoothstep(.28, .42, n);
+}
+// Fixed on the output sheet, with no time input. Keep amplitude small for video.
+float paperGrain(vec2 outputPixel) { return gravureHash(floor(outputPixel)) - .5; }
+
+</script>
+<script>
+(() => {
+  const canvas = document.querySelector('canvas'), params = new URLSearchParams(location.search);
+  const night = params.get('look') === 'night';
+  const start = Number(params.get('t') ?? 0);
+  window.__duration = 12;
+  window.ready = window.__ready = Promise.resolve().then(() => {
+    if (!Number.isFinite(start) || start < 0) throw new Error('t must be a finite, nonnegative time in seconds');
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error('This study needs WebGL2.');
+    const vertex = `#version 300 es
+      void main() {
+        vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+        gl_Position = vec4(p * 2. - 1., 0., 1.);
+      }`;
+    const fragment = `#version 300 es
+precision highp float;
+uniform vec2 resolution;
+uniform float time;
+uniform bool night;
+out vec4 color;
+${document.getElementById('gravure-glsl').textContent}
+
+float boxD(vec2 p, vec2 b) {
+  vec2 d = abs(p) - b;
+  return length(max(d, 0.)) + min(max(d.x, d.y), 0.);
+}
+float segmentD(vec2 p, vec2 a, vec2 b) {
+  vec2 v = b - a;
+  return length(p - a - v * clamp(dot(p - a, v) / dot(v, v), 0., 1.));
+}
+float towerD(vec2 p) {
+  vec2 q = p - vec2(-.38, .235);
+  float shaft = max(abs(q.x) - (.048 - q.y * .065), abs(q.y) - .155);
+  float base = boxD(p - vec2(-.38, .08), vec2(.072, .012));
+  float gallery = boxD(p - vec2(-.38, .394), vec2(.074, .009));
+  float lantern = boxD(p - vec2(-.38, .426), vec2(.044, .027));
+  float roof = max(abs(p.x + .38) * .65 + p.y - .49, .452 - p.y);
+  return min(min(shaft, base), min(gallery, min(lantern, roof)));
+}
+float breakwaterD(vec2 p) {
+  // A long masonry face recedes toward the lighthouse.
+  float top = .035 - .046 * (p.x + .8);
+  float bottom = -.115 + .08 * (p.x + .8);
+  return max(max(p.y - top, bottom - p.y), p.x - .09);
+}
+float boatD(vec2 p) {
+  vec2 q = p - vec2(.32, -.14);
+  float hull = max(max(q.y - .006, -.065 - q.y), abs(q.x) - (.166 + q.y * .9));
+  float cabin = boxD(q - vec2(.005, .033), vec2(.061, .028));
+  float roof = boxD(q - vec2(.005, .066), vec2(.072, .006));
+  return min(hull, min(cabin, roof));
+}
+float quayD(vec2 p) { return p.y + .31 - .09 * p.x; }
+float coilD(vec2 p, vec2 c, float size) {
+  float r = length((p - c) * vec2(1., 2.4));
+  float d = 1.;
+  for (int i = 0; i < 4; i++) d = min(d, abs(r - (size - float(i) * .006)) / 2.4);
+  return min(d, segmentD(p, c + vec2(size * .8, -.01), c + vec2(size * 1.6, -.028)));
+}
+float gullD(vec2 p, vec2 c, float size) {
+  vec2 q = (p - c) / size;
+  // Two wings, with a low centre and raised shoulders.
+  return min(min(segmentD(q, vec2(-1., -.08), vec2(-.43, .25)),
+    segmentD(q, vec2(-.43, .25), vec2(0., -.12))),
+    min(segmentD(q, vec2(0., -.12), vec2(.43, .25)),
+    segmentD(q, vec2(.43, .25), vec2(1., -.08)))) * size;
+}
+void main() {
+  const float zb = 1.;
+  float zoom = zb * (1. + .035 * sin(time * .15));
+  vec2 camera = vec2(.018 * sin(time * .14), .045);
+  vec2 p = (gl_FragCoord.xy / resolution - .5) * vec2(resolution.x / resolution.y, 1.) / zoom + camera;
+  float px = 1. / (resolution.y * zoom);
+  vec2 moon = vec2(.53, .36);
+  vec3 light = normalize(vec3(.7, .5, .8));
+  // Derivatives are computed uniformly, before selecting any material.
+  vec2 plane = planeCoords(p, zb), fp = fwidth(plane);
+  vec3 tower = cylinderCoords(p - vec2(-.38, .235), .058, .04, zb), ft = fwidth(tower);
+  vec2 hull = sphereCoords(p - vec2(.32, -.14), vec2(.17, .08), zb), fh = fwidth(hull);
+  float sky = skyCoord(p.y, .3, zb), fs = fwidth(sky);
+  float water = waterCoord(max(-p.y, 0.), zb), fw = fwidth(water);
+  float cloudA = cloudBank(p, vec2(-.12, .3), .55, .044, 7.);
+  float cloudB = cloudBank(p, vec2(.62, .185), .42, .025, 11.);
+  float cloud = min(cloudA, cloudB);
+  float cloudS = cloudA < cloudB ? cloudTone(p, vec2(-.12, .3), .55, .044, 7., night)
+    : cloudTone(p, vec2(.62, .185), .42, .025, 11., night);
+  float s = night ? .08 + .13 * exp(-length(p - moon) * 6.) : .13 + .18 * (1. - smoothstep(0., .5, p.y));
+  s = mix(s, cloudS, 1. - smoothstep(-px, px, cloud));
+  float u1 = sky, f1 = fs, u2 = plane.x, f2 = fp.x, u3 = sky + .5, f3 = fs;
+  float outline = 1e3, extra = 0.;
+  if (p.y > 0.) {
+    float disc = length(p - moon) - .032;
+    extra = (1. - smoothstep(-px, px, disc)) * smoothstep(-px, px, cloud);
+    if (!night && disc < 0.) s = .025;
+    if (!night) extra *= .24;
+    // A low, quiet far shore beyond the open water.
+    float shore = .012 + .006 * sin(p.x * 26.) + .004 * sin(p.x * 59.);
+    if (p.y < shore) { s = night ? .07 : .47; u1 = plane.y; f1 = fp.y; extra = 0.; }
+  } else {
+    vec2 q = reflectionPoint(p, water, .012);
+    float gate = reflectionGate(p.x, water, zb);
+    float reflected = towerD(q);
+    s = night ? .11 : .19 + .12 * smoothstep(0., .4, -p.y);
+    if (reflected < 0.) s = mix(s, night ? .34 : .6, gate);
+    float glint = exp(-abs(q.x - moon.x) * 19.) * (1. - smoothstep(0., .5, -p.y));
+    s = night ? s + .38 * glint * gate : s * (1. - .7 * glint * gate);
+    u1 = water; f1 = fw; u2 = water + .5; f2 = fw; u3 = water + .25; f3 = fw;
+  }
+  float wall = breakwaterD(p);
+  if (wall < 0.) {
+    s = night ? .13 : .59;
+    u1 = plane.y; f1 = fp.y; u2 = plane.x; f2 = fp.x; u3 = plane.y + .5; f3 = fp.y;
+    // Mortar stays in the same scene coordinates as the wall.
+    float course = floor((p.y + .13) * 70.);
+    float joint = min(abs(fract((p.y + .13) * 70.) - .5) / 70.,
+      abs(fract(p.x * 13. + mod(course, 2.) * .5) - .5) / 13.);
+    s += (night ? .12 : .18) * (1. - smoothstep(px, px * 2., joint));
+    if (p.y > .018 - .046 * (p.x + .8)) s = night ? .32 : .21;
+    extra = 0.; outline = wall;
+  }
+  float lighthouse = towerD(p);
+  if (lighthouse < 0.) {
+    s = formShade(cylinderNormal(p.x + .38, .058), light, night ? .45 : .045, night ? .035 : .82);
+    u1 = tower.x; f1 = ft.x; u2 = tower.z; f2 = ft.z; u3 = tower.x + .5; f3 = ft.x;
+    if (p.y > .389) { s = night ? .22 : .66; u1 = plane.y; f1 = fp.y; }
+    if (p.y > .405 && p.y < .447 && abs(p.x + .38) < .039) {
+      s = night ? .76 : .17;
+      if (abs(p.x + .38) < .002 || abs(abs(p.x + .38) - .026) < .002) s = night ? .12 : .83;
+    }
+    float door = boxD(p - vec2(-.38, .108), vec2(.012, .025));
+    float window = boxD(p - vec2(-.364, .279), vec2(.007, .014));
+    if (min(door, window) < 0.) s = night ? .04 : .94;
+    outline = min(abs(lighthouse), min(abs(door), abs(window))); extra = 0.;
+  }
+  float boat = boatD(p);
+  if (boat < 0.) {
+    s = formShade(sphereNormal(p - vec2(.32, -.14), vec2(.17, .08)), light, night ? .4 : .08, night ? .06 : .84);
+    u1 = hull.y; f1 = fh.y; u2 = hull.x; f2 = fh.x; u3 = hull.y + .5; f3 = fh.y;
+    if (p.y > -.13) { s = night ? .28 : .24; u1 = plane.x; f1 = fp.x; }
+    if (boxD(p - vec2(.325, -.107), vec2(.044, .015)) < 0.) s = night ? .06 : .87;
+    outline = boat; extra = 0.;
+  }
+  float rigging = min(segmentD(p, vec2(.24, -.135), vec2(.24, .11)),
+    min(segmentD(p, vec2(.24, .105), vec2(.465, -.138)), segmentD(p, vec2(.24, .105), vec2(.177, -.138))));
+  float mooring = segmentD(p, vec2(.16, -.14), vec2(.015, -.014));
+  outline = min(abs(outline), min(rigging, mooring));
+  float quay = quayD(p);
+  if (quay < 0.) {
+    s = night ? .15 : .43;
+    u1 = plane.x; f1 = fp.x; u2 = plane.y; f2 = fp.y; u3 = plane.x + .5; f3 = fp.x;
+    outline = abs(quay); extra = 0.;
+    float coils = min(coilD(p, vec2(-.48, -.395), .062), coilD(p, vec2(-.27, -.372), .042));
+    outline = min(outline, coils);
+    float bollard = boxD(p - vec2(-.64, -.353), vec2(.018, .029));
+    if (bollard < 0.) s = night ? .32 : .83;
+    outline = min(outline, abs(bollard));
+  }
+  float gulls = min(gullD(p, vec2(.12, .37), .023),
+    min(gullD(p, vec2(.23, .408), .016), gullD(p, vec2(-.7, .26), .018)));
+  outline = min(abs(outline), gulls);
+  float ink = max(engr(s, u1, f1, u2, f2, u3, f3), max(extra, contour(outline, px)));
+  vec3 paper = night ? vec3(.055, .09, .14) : vec3(.84, .80, .73);
+  vec3 pigment = night ? vec3(.78, .82, .85) : vec3(.13, .18, .25);
+  color = vec4(mix(paper, pigment, ink) + paperGrain(gl_FragCoord.xy) * .009, 1.);
+}`;
+    const shader = (type, source) => {
+      const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    const program = gl.createProgram(), vs = shader(gl.VERTEX_SHADER, vertex), fs = shader(gl.FRAGMENT_SHADER, fragment);
+    gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.deleteShader(vs); gl.deleteShader(fs); gl.useProgram(program);
+    gl.bindVertexArray(gl.createVertexArray());
+    const size = gl.getUniformLocation(program, 'resolution'), clock = gl.getUniformLocation(program, 'time');
+    gl.uniform1i(gl.getUniformLocation(program, 'night'), Number(night));
+    let current = start;
+    const draw = seconds => {
+      if (!Number.isFinite(seconds) || seconds < 0) throw new Error('Frame time must be finite and nonnegative');
+      current = seconds;
+      canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio));
+      canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform2f(size, canvas.width, canvas.height); gl.uniform1f(clock, seconds);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.finish();
+      if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL drawing failed');
+      return seconds;
+    };
+    // This shader study takes seconds, including __frame(t).
+    window.__frame = window.__seek = draw;
+    addEventListener('resize', () => draw(current));
+    draw(start);
+    return true;
+  });
+  window.ready.catch(error => {
+    const message = document.getElementById('error'); message.hidden = false; message.textContent = error.message;
+    console.error(error);
+  });
+})();
+</script>
+</html>

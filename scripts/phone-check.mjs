@@ -19,7 +19,7 @@ const concatPath = file => {
   return `file '${file.replaceAll("'", "'\\''")}'`;
 };
 
-export async function phoneCheck(input, { fps, times, out = 'out/phone-check' } = {}) {
+async function measure(input, { fps, times, out, label }) {
   if (!Array.isArray(times) || !times.length || times.some(t => !Number.isFinite(t) || t < 0)) throw new Error('Supply nonnegative, finite times in seconds');
   if (fps !== undefined && !(Number.isFinite(fps) && fps > 0)) throw new Error('fps must be positive and finite');
   const source = resolve(input), destination = resolve(out), sequence = statSync(source).isDirectory();
@@ -64,7 +64,7 @@ export async function phoneCheck(input, { fps, times, out = 'out/phone-check' } 
         `[1:v]pad=390:${height}:0:0:color=0xddd7c8[small];[0:v][small]hstack=inputs=2[row]`, '-map', '[row]', '-frames:v', '1', row]);
       rows.push(row);
       frames.push({ time, aliasingIndex, original, device, worst });
-      console.log(`t=${time}s aliasing index=${aliasingIndex.toFixed(4)} / 255`);
+      console.log(`${label} t=${time}s aliasing index=${aliasingIndex.toFixed(4)} / 255`);
     }
     const list = join(temp, 'contact.ffconcat');
     writeFileSync(list, 'ffconcat version 1.0\n' + rows.map(concatPath).join('\n') + '\n');
@@ -76,20 +76,64 @@ export async function phoneCheck(input, { fps, times, out = 'out/phone-check' } 
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
 
+export function compareFrames(frames, baselineFrames) {
+  if (baselineFrames && (baselineFrames.length !== frames.length || frames.some((f, i) => f.time !== baselineFrames[i].time))) {
+    throw new Error('Baseline sample times must match the gravure sample times');
+  }
+  return frames.map((frame, i) => {
+    const baselineAliasingIndex = baselineFrames?.[i].aliasingIndex;
+    const delta = baselineAliasingIndex === undefined ? undefined : frame.aliasingIndex - baselineAliasingIndex;
+    return { ...frame, ...(delta === undefined ? {} : { baselineAliasingIndex, delta }),
+      pass: frame.aliasingIndex <= 6 && (delta === undefined || delta <= 0) };
+  });
+}
+
+export async function phoneCheck(input, { fps, times, out = 'out/phone-check', baseline, strict = false } = {}) {
+  const destination = resolve(out), source = resolve(input);
+  if (baseline) {
+    if (!/\.mp4$/i.test(baseline) || !statSync(resolve(baseline)).isFile()) throw new Error('Baseline must be an MP4 file');
+    if ([join(destination, 'phone-5m.mp4'), join(destination, 'baseline/phone-5m.mp4')].includes(resolve(baseline))) {
+      throw new Error('Baseline input must differ from encoded outputs');
+    }
+    if (source === join(destination, 'baseline/phone-5m.mp4')) throw new Error('Input must differ from the baseline output');
+  }
+  const result = await measure(input, { fps, times, out: destination, label: 'gravure' });
+  const reference = baseline ? await measure(baseline, { times, out: join(destination, 'baseline'), label: 'baseline' }) : undefined;
+  if (reference) for (let i = 0; i < result.frames.length; i++) {
+    const dimensions = (folder, frame) => readFileSync(join(folder, frame.original)).subarray(16, 24);
+    if (!dimensions(destination, result.frames[i]).equals(dimensions(join(destination, 'baseline'), reference.frames[i]))) {
+      throw new Error('Baseline and gravure frame dimensions must match');
+    }
+  }
+  result.frames = compareFrames(result.frames, reference?.frames);
+  result.pass = result.frames.every(frame => frame.pass);
+  result.baseline = reference ? { input: resolve(baseline), directory: 'baseline', ...reference } : null;
+  for (const frame of result.frames) {
+    console.log(`t=${frame.time}s gravure=${frame.aliasingIndex.toFixed(4)}` +
+      (reference ? ` baseline=${frame.baselineAliasingIndex.toFixed(4)} delta=${frame.delta >= 0 ? '+' : ''}${frame.delta.toFixed(4)}` : '') +
+      ` ${frame.pass ? 'PASS' : 'FAIL'}`);
+  }
+  writeFileSync(join(destination, 'phone-check.json'), JSON.stringify(result, null, 2) + '\n');
+  if (strict && !result.pass) throw new Error(`Strict phone check failed; see ${join(destination, 'phone-check.json')}`);
+  return result;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [input, ...args] = process.argv.slice(2), options = {};
   try {
     if (!input || input === '--help') {
-      console.log('Usage: node scripts/phone-check.mjs input.mp4|frames-dir --times 0,2,4 [--fps 30 --out out/phone-check]');
+      console.log('Usage: node scripts/phone-check.mjs input.mp4|frames-dir --times 0,2,4 [--fps 30 --baseline flat.mp4 --strict --out out/phone-check]');
       if (!input) process.exitCode = 1;
     } else {
       for (let i = 0; i < args.length; i++) {
         const key = args[i];
-        if (!['--fps', '--times', '--out'].includes(key)) throw new Error(`Unknown option ${key}`);
+        if (key === '--strict') { options.strict = true; continue; }
+        if (!['--fps', '--times', '--out', '--baseline'].includes(key)) throw new Error(`Unknown option ${key}`);
         const value = args[++i];
         if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`);
         if (key === '--fps') options.fps = Number(value);
         else if (key === '--out') options.out = value;
+        else if (key === '--baseline') options.baseline = value;
         else {
           if (value.split(',').some(v => !v.trim())) throw new Error('Times must be a comma-separated list of seconds');
           options.times = value.split(',').map(Number);

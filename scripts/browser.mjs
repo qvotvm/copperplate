@@ -4,14 +4,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const delay = ms => new Promise(r => setTimeout(r, ms));
+export function findChrome() {
+  return [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].filter(Boolean).find(existsSync);
+}
 export async function browser({ width = 1600, height = 1000, scale = 1 } = {}) {
-  const chrome = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].filter(Boolean).find(existsSync);
+  const chrome = findChrome();
   if (!chrome) throw new Error('Chrome not found. Set CHROME_PATH to a Chrome or Chromium executable.');
   const profile = mkdtempSync(join(tmpdir(), 'copperplate-'));
   // Software WebGL keeps shader pages renderable without depending on a physical GPU.
   const child = spawn(chrome, ['--headless=new', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
   let socket;
-  const close = async () => { socket?.close(); child.kill('SIGTERM'); await Promise.race([new Promise(r => child.once('exit', r)), delay(1000)]); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); };
+  const close = async () => { socket?.close(); child.kill('SIGTERM'); await Promise.race([new Promise(r => child.once('exit', r)), delay(1000)]); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} };
   try {
     let port;
     for (let i = 0; i < 150; i++) {

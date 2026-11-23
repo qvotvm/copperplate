@@ -4,8 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { audit } from './audit.mjs';
-import { browser } from './browser.mjs';
+import { browser, findChrome } from './browser.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+if (!findChrome()) {
+  console.log('SKIP browser verification and gravure stills: Chrome not found. Set CHROME_PATH to enable them.');
+  mkdirSync(resolve(root, 'out'), { recursive: true });
+  writeFileSync(resolve(root, 'out/verification.json'), JSON.stringify({ skipped: true, reason: 'Chrome not found' }, null, 2) + '\n');
+} else {
 const manifest = JSON.parse(readFileSync(resolve(root, 'examples/manifest.json')));
 const start = performance.now(), results = [];
 for (const spec of manifest) results.push({ id: spec.id, ...await audit(resolve(root, 'examples', spec.id, 'certificate.html'), { out: resolve(root, 'out', `${spec.id}.audit.json`) }) });
@@ -41,3 +46,24 @@ try {
 mkdirSync(resolve(root, 'out'), { recursive: true });
 writeFileSync(resolve(root, 'out/verification.json'), JSON.stringify({ pass: results.every(r => r.pass), seconds: +((performance.now() - start) / 1000).toFixed(2), seekSafe: true, reducedMotion: true, mobile: true, demoFirstFrameMoving: true, demoHasNoCounters: true, seekMs: results.seekMs, results: results.map(({ boxes, ...rest }) => rest) }, null, 2));
 if (!results.every(r => r.pass)) process.exitCode = 1;
+
+const gravure = await browser({ width: 1920, height: 1080 });
+const gravureStills = [];
+try {
+  for (const [id, look] of [['gravure', 'day'], ['gravure-harbor', 'dusk']]) {
+    await gravure.open(resolve(root, 'examples', id, 'index.html'));
+    await gravure.evaluate('window.__seek(4)');
+    const first = await gravure.screenshot();
+    await gravure.evaluate('window.__seek(9); window.__seek(1); window.__seek(4)');
+    assert.deepEqual(await gravure.screenshot(), first, `${id} must reproduce the same frame after seeking backwards`);
+    const file = `out/${id}-${look}.png`;
+    writeFileSync(resolve(root, file), first);
+    gravureStills.push(file);
+    console.log(`Rendered ${file}`);
+  }
+  if (gravure.errors.length) throw new Error(gravure.errors.join('\n'));
+} finally { await gravure.close(); }
+const verificationFile = resolve(root, 'out/verification.json');
+const verification = JSON.parse(readFileSync(verificationFile, 'utf8'));
+writeFileSync(verificationFile, JSON.stringify({ ...verification, gravureStills, gravureSeekSafe: true }, null, 2) + '\n');
+}

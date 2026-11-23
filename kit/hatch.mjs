@@ -34,7 +34,7 @@ export function shader(shape, { tone = 0.5, light = 'top-left', form = 0.5, edge
 export const quantize = (s, swell) => Number((swell[0] + (swell[1] - swell[0]) * Math.min(4, Math.floor(s * 5)) / 4).toFixed(2));
 
 // Split a sampled polyline into runs of equal quantized width; drop highlight runs.
-function runs(points, sh, { swell = [0.6, 1.6], highlight = 0.12, threshold = -1, weight = 1, lift = 0 } = {}) {
+export function runs(points, sh, { swell = [0.6, 1.6], highlight = 0.12, threshold = -1, weight = 1, lift = 0 } = {}) {
   const out = []; let current = null;
   const flush = () => { if (current && current.points.length > 1 && Math.hypot(current.points.at(-1)[0] - current.points[0][0], current.points.at(-1)[1] - current.points[0][1]) >= 0.4) out.push({ d: polyline(current.points), weight: current.weight }); current = null; };
   for (let i = 1; i < points.length; i++) {

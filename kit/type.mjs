@@ -34,10 +34,11 @@ export function title(plate, text, x, y, { size = 84, tracking = 2, width, shado
   return plate;
 }
 // Dark engine-turned ground with paper letters knocked out of it.
-export function panel(plate, x, y, w, h, { category = 'panel', gap = 1.7, angles = [90, 0, 45], ink, corner = 0 } = {}) {
+// `weight` is the ground's line weight: on night paper (pale ink) a heavier line makes the ground read pale behind paper letters.
+export function panel(plate, x, y, w, h, { category = 'panel', gap = 1.7, angles = [90, 0, 45], ink, corner = 0, weight = 0.7 } = {}) {
   const s = corner ? new Shape().move(x + corner, y).line(x + w - corner, y).quadratic(x + w, y, x + w, y + corner).line(x + w, y + h - corner).quadratic(x + w, y + h, x + w - corner, y + h).line(x + corner, y + h).quadratic(x, y + h, x, y + h - corner).line(x, y + corner).quadratic(x, y, x + corner, y).close() : rect(x, y, w, h);
   plate.shape(s, { tone: 0, outline: 1.3, category, ink });
-  plate.paths(tint(s, { gap, angles }), { category, clip: `shape-${plate.shapes.length - 1}`, ink });
+  plate.paths(tint(s, { gap, angles, weight }), { category, clip: `shape-${plate.shapes.length - 1}`, ink });
   plate.path(s.d, { weight: 0.7, category, ink, translate: [1.6, 1.6] });
   return s;
 }

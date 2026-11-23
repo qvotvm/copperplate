@@ -49,6 +49,9 @@ float engr(float s, float u1, float f1, float u2, float f2, float u3, float f3) 
   return max(max(rule(u1, w1, f1), rule(u2, w2, f2)), rule(u3, w3, f3));
 }
 float gravureDensity(float zb, float pitch) { return 1080. * zb / pitch; }
+float flatEngr(float s, float u, float fw) {
+  return rule(u, clamp((s - GRAVURE_PAPER_THRESHOLD) * GRAVURE_PRIMARY_SLOPE, 0., GRAVURE_PRIMARY_MAX), fw);
+}
 vec2 planeCoords(vec2 p, float zb) { return p * gravureDensity(zb, GRAVURE_PLANE_PITCH); }
 // Local p, ellipse radii. Arc length closes up at the limb.
 vec2 sphereCoords(vec2 p, vec2 radii, float zb) {
@@ -138,6 +141,7 @@ float paperGrain(vec2 outputPixel) { return gravureHash(floor(outputPixel)) - .5
 (() => {
   const canvas = document.querySelector('canvas'), params = new URLSearchParams(location.search);
   const night = params.get('look') === 'night';
+  const flat = params.get('flat') === '1';
   const start = Number(params.get('t') ?? 0);
   window.__duration = 12;
   window.ready = window.__ready = Promise.resolve().then(() => {
@@ -154,6 +158,7 @@ precision highp float;
 uniform vec2 resolution;
 uniform float time;
 uniform bool night;
+uniform bool flatMode;
 out vec4 color;
 ${document.getElementById('gravure-glsl').textContent}
 
@@ -284,6 +289,7 @@ void main() {
   outline = min(abs(outline), abs(pole));
   float ink = max(engr(s, u1, f1, u2, f2, u3, f3), extra);
   ink = max(ink, contour(outline, px));
+  if (flatMode) ink = flatEngr(max(s, extra), plane.y, fs.y);
   vec3 paper = night ? vec3(.065, .105, .135) : vec3(.95, .925, .855);
   vec3 pigment = night ? vec3(.83, .86, .79) : vec3(.085, .165, .185);
   vec3 rgb = mix(paper, pigment, ink) + paperGrain(gl_FragCoord.xy) * .009;
@@ -301,6 +307,7 @@ void main() {
     gl.bindVertexArray(gl.createVertexArray());
     const size = gl.getUniformLocation(program, 'resolution'), clock = gl.getUniformLocation(program, 'time');
     gl.uniform1i(gl.getUniformLocation(program, 'night'), Number(night));
+    gl.uniform1i(gl.getUniformLocation(program, 'flatMode'), Number(flat));
     let current = start;
     const draw = seconds => {
       if (!Number.isFinite(seconds) || seconds < 0) throw new Error('Frame time must be finite and nonnegative');

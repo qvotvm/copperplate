@@ -30,6 +30,11 @@ function ruling(u, w, fw, o) {
 }
 // u is a line index, w an ink share, fw = fwidth(u), in lines per pixel.
 export function rule(u, w, fw, options = {}) { return ruling(u, w, fw, settings(options)); }
+// Baseline: one horizontal family, with only the primary width driven by tone.
+export function flatEngr(s, u, fw, options = {}) {
+  const o = settings(options);
+  return ruling(u, clamp((s - o.paperThreshold) * o.primarySlope, 0, o.primaryMax), fw, o);
+}
 export function engr(s, u1, f1, u2, f2, u3, f3, options = {}) {
   const o = settings(options);
   return Math.max(
@@ -55,6 +60,9 @@ float engr(float s, float u1, float f1, float u2, float f2, float u3, float f3) 
   return max(max(rule(u1, w1, f1), rule(u2, w2, f2)), rule(u3, w3, f3));
 }
 float gravureDensity(float zb, float pitch) { return 1080. * zb / pitch; }
+float flatEngr(float s, float u, float fw) {
+  return rule(u, clamp((s - GRAVURE_PAPER_THRESHOLD) * GRAVURE_PRIMARY_SLOPE, 0., GRAVURE_PRIMARY_MAX), fw);
+}
 vec2 planeCoords(vec2 p, float zb) { return p * gravureDensity(zb, GRAVURE_PLANE_PITCH); }
 // Local p, ellipse radii. Arc length closes up at the limb.
 vec2 sphereCoords(vec2 p, vec2 radii, float zb) {

@@ -1,5 +1,6 @@
 import { Plate } from './plate.mjs';
 import { Shape, polygon, rect, ellipse } from './geometry.mjs';
+import { shader, runs, gapFor, hash, hatch } from './hatch.mjs';
 
 // The vignette space is 720 x 320. Sky and ground are ruled and fade into the paper along an oval,
 // the way bank note vignettes do; the subject sits on top with its own knockouts.
@@ -310,6 +311,100 @@ export function server(p) {
   }
   for (let i = 0; i < 7; i++) p.path(`M${212 + i * 3},270 C${190 + i * 7},${306 - i * 3} ${440 + i * 4},${292 - i * 2} ${486 + i * 3},270`, { weight: 1.1 - i * 0.06 });
   p.shape(polygon([[120, 272], [600, 272], [580, 300], [140, 300]]), { mode: 'stipple', tone: 0.35, light: 'bottom', form: 0.9, spacing: 3, fade: oval, outline: false });
+}
+
+// A feather: a bent shaft with a bare quill, two vanes and a rounded tip. `width` is the whole vane,
+// `lead` the share of it on the +normal side, `quill` the bare part of the shaft, `slant` how far the barbs
+// lean toward the tip, `belly` where the vane is widest (lower is nearer the root, for coverts), `splits` the
+// places per vane where the barbs have parted.
+// Returns the outline, the shaft and the functions that drew them.
+export function featherShape({ at = [360, 300], dir = -70, length = 240, width = 56, bend = 0.1, lead = 0.4, quill = 0.14, slant = 1.15, belly = 0.6, splits = 2, seed = 0 } = {}) {
+  const a = deg(dir), d = [Math.cos(a), Math.sin(a)], n = [-d[1], d[0]];
+  const spine = t => [at[0] + (d[0] * t + n[0] * bend * t * t) * length, at[1] + (d[1] * t + n[1] * bend * t * t) * length];
+  const normal = t => { const x = d[0] + 2 * bend * t * n[0], y = d[1] + 2 * bend * t * n[1], l = Math.hypot(x, y); return [-y / l, x / l]; };
+  const full = (side, t) => { const u = (t - quill) / (1 - quill); return u <= 0 || u >= 1 ? 0 : width * (side > 0 ? lead : 1 - lead) * Math.sin(Math.PI * u ** belly) ** 0.55; };
+  // A barb that leaves the shaft at t meets the edge at reach(t); a split is one missing barb and a nick where it would land.
+  // Barbs near the root stand almost square to the shaft and lean further as they go, so the wide base of a covert is filled.
+  const reach = (side, t) => Math.min(1, t + slant * Math.min(1, 0.12 + 2.6 * (t - quill) / (1 - quill)) * full(side, t) / length);
+  const parted = [1, -1].flatMap((side, k) => Array.from({ length: splits }, (_, i) => ({ side, t: quill + (1 - quill) * (0.24 + 0.5 * (i + 0.2 + 0.6 * hash(seed, i, k)) / splits) })));
+  const half = (side, t) => { let w = full(side, t); for (const c of parted) if (c.side === side) w *= 1 - 0.2 * Math.max(0, 1 - Math.abs(t - reach(side, c.t)) / 0.008); return w; };
+  const edge = (side, t) => { const s = spine(t), m = normal(t), w = half(side, t); return [s[0] + side * m[0] * w, s[1] + side * m[1] * w]; };
+  const N = 240, ts = Array.from({ length: N + 1 }, (_, i) => quill + (1 - quill) * i / N);
+  const outline = polygon([...ts.map(t => edge(1, t)), ...ts.slice(1, -1).reverse().map(t => edge(-1, t))]);
+  const girth = t => width * 0.03 * (1 - t) ** 0.8 + 0.35;
+  const rib = side => Array.from({ length: 41 }, (_, i) => { const t = i / 40 * 0.985, s = spine(t), m = normal(t), w = girth(t); return [s[0] + side * m[0] * w, s[1] + side * m[1] * w]; });
+  const shaft = polygon([...rib(1), ...rib(-1).reverse()]);
+  return { outline, shaft, spine, normal, half, edge, reach, parted, dir, length, width, quill };
+}
+// Draws one feather: paper knockout and outline, barbs that leave the shaft and curl toward the tip,
+// the shaft on top. One vane sits in shade, the root is darker, lit barbs stop short of the edge.
+// `ink` prints the barbs (2 for the second ink), `lineInk` the outline and shaft.
+export function feather(p, { tone = 0.45, light = 'top-left', form = 0.4, highlight = 0.1, spacing, swell = [0.6, 1.5], weight = 1, outline = 1.1, root = 0.25, vane = 0.2, down = true, ink, lineInk = ink, category = 'vignette', ...shape } = {}) {
+  const g = featherShape(shape), { length, width, quill } = g, gap = spacing ?? gapFor(tone);
+  p.shape(g.outline, { tone: 0, outline: Number((outline * weight).toFixed(2)), category, ink: lineInk });
+  const clip = `shape-${p.shapes.length - 1}`, sh = shader(g.outline, { tone, light, form });
+  const mid = quill + (1 - quill) * 0.4, dark = sh(...g.edge(1, mid)) > sh(...g.edge(-1, mid)) ? 1 : -1;
+  for (const side of [1, -1]) for (let t = quill + gap / length; t < 0.992; t += gap / length) {
+    const split = g.parted.some(c => c.side === side && Math.abs(t - c.t) < 0.75 * gap / length);
+    const s = g.spine(t), e = g.edge(side, g.reach(side, t)), m = g.normal(t), l = Math.hypot(e[0] - s[0], e[1] - s[1]);
+    if (l < 1.2) continue;
+    const c = [(s[0] + e[0]) / 2 - m[1] * l * 0.1 + side * m[0] * l * 0.07, (s[1] + e[1]) / 2 + m[0] * l * 0.1 + side * m[1] * l * 0.07];
+    const steps = Math.max(4, Math.ceil(l / 3)), pts = Array.from({ length: steps + 1 }, (_, i) => { const k = i / steps, u = 1 - k; return [u * u * s[0] + 2 * u * k * c[0] + k * k * e[0], u * u * s[1] + 2 * u * k * c[1] + k * k * e[1]]; });
+    const u = (t - quill) / (1 - quill), lift = (side === dark ? vane : -vane * 0.4) + root * (1 - u) ** 2;
+    const field = (x, y) => { const k = Math.hypot(x - s[0], y - s[1]) / l; return Math.max(0, Math.min(1, sh(x, y) + lift + 0.14 * (1 - k) - (side === dark ? 0 : 0.34 * k * k * k))); };
+    // At a split the barb is cut short: the vane has parted from the edge inward, not down to the shaft.
+    p.paths(runs(split ? pts.slice(0, Math.max(2, Math.ceil(pts.length * 0.38))) : pts, field, { swell, highlight, weight }), { category, clip, ink });
+  }
+  if (down) for (const side of [1, -1]) for (let i = 0; i < 5; i++) {
+    const t = quill * (0.72 + 0.07 * i), s = g.spine(t), m = g.normal(t), r = width * (0.16 + 0.07 * i) * (0.8 + 0.4 * hash(i, side, shape.seed ?? 0));
+    p.path(`M${s[0].toFixed(2)},${s[1].toFixed(2)} q${(side * m[0] * r * 0.7 - m[1] * r * 0.1).toFixed(2)},${(side * m[1] * r * 0.7 + m[0] * r * 0.1).toFixed(2)} ${(side * m[0] * r - m[1] * r * 0.55).toFixed(2)},${(side * m[1] * r + m[0] * r * 0.55).toFixed(2)}`, { weight: Number((0.7 * weight).toFixed(2)), category, ink });
+  }
+  p.shape(g.shaft, { tone: 0, outline: Number((0.9 * weight).toFixed(2)), category, ink: lineInk });
+  return g;
+}
+// A raised wing. The arm is a cubic from the shoulder `at` to the tip, in units of `size`; flight feathers
+// hang from it in two groups: secondaries from the shoulder to the `wrist`, near parallel and near equal,
+// then primaries that fan from `from` round to `to` at the tip and grow to the full length; rows of
+// coverts lie over their roots like scales, each row shorter and closer set and hatched on both vanes, and
+// a line of weight `edge` closes the leading edge. Back to front, so every feather knocks out the one behind it. `mirror` draws the other wing,
+// `rotate` turns the whole wing about the shoulder. Returns the feathers and the arm curve.
+export function wing(p, { at = [200, 280], size = 300, arm = [[0, 0], [0.2, -0.5], [0.5, -0.72], [1, -0.66]], n = 15, from = 66, to = -8, wrist = 0.5, lengths = [0.38, 0.8], widths = [0.15, 0.15], coverts = [{ n: 15, length: 0.27, width: 0.15 }, { n: 17, length: 0.17, width: 0.12 }, { n: 22, length: 0.1, width: 0.085 }], mirror = false, rotate = 0, edge = 1.6, ...style } = {}) {
+  const lerp = (a, b, t) => a + (b - a) * t, flip = mirror ? -1 : 1, co = Math.cos(deg(rotate)), si = Math.sin(deg(rotate)), feathers = [];
+  const P = arm.map(q => [at[0] + (flip * q[0] * co - q[1] * si) * size, at[1] + (flip * q[0] * si + q[1] * co) * size]), turn = dir => rotate + (mirror ? 180 - dir : dir);
+  const bone = t => { const u = 1 - t; return [0, 1].map(k => u * u * u * P[0][k] + 3 * u * u * t * P[1][k] + 3 * u * t * t * P[2][k] + t * t * t * P[3][k]); };
+  const along = t => { const u = 1 - t, x = 3 * u * u * (P[1][0] - P[0][0]) + 6 * u * t * (P[2][0] - P[1][0]) + 3 * t * t * (P[3][0] - P[2][0]), y = 3 * u * u * (P[1][1] - P[0][1]) + 6 * u * t * (P[2][1] - P[1][1]) + 3 * t * t * (P[3][1] - P[2][1]), l = Math.hypot(x, y); return [x / l, y / l]; };
+  // A feather that lies along the arm would bulge over the leading edge, so its root is set back by that much.
+  const lay = (t, dir, length, width, bend, extra) => {
+    const a = deg(turn(dir)), g = along(t), b = bone(t), back = width * 0.5 * Math.abs(Math.cos(a) * g[0] + Math.sin(a) * g[1]);
+    feathers.push(feather(p, { splits: 0, down: false, quill: 0.02, ...style, ...extra, lead: mirror ? 0.58 : 0.42, at: [b[0] - flip * g[1] * back, b[1] + flip * g[0] * back], dir: turn(dir), length, width, bend: flip * bend, seed: feathers.length }));
+  };
+  // e runs 0 at the shoulder to 1 at the tip: direction and length of the flight feather that roots there
+  const aim = e => e < wrist ? lerp(from, from - 10, e / wrist) : lerp(from - 10, to, ((e - wrist) / (1 - wrist)) ** 1.15);
+  const reach = e => e < wrist ? lerp(lengths[0], lengths[0] * 1.16, e / wrist) : lerp(lengths[0] * 1.2, lengths[1], ((e - wrist) / (1 - wrist)) ** 0.75);
+  for (let i = n - 1; i >= 0; i--) { const e = i / (n - 1); lay(0.1 + 0.9 * e, aim(e), size * reach(e), size * lerp(widths[0], widths[1], e), -0.1, {}); }
+  coverts.forEach((c, row) => {
+    for (let i = c.n - 1; i >= 0; i--) { const e = i / (c.n - 1); lay(0.03 + 0.93 * e, aim(e) + 5 + 3 * row, size * c.length * (0.85 + 0.4 * e), size * c.width, -0.05, { belly: 0.36, root: 0.1, vane: 0.1, form: 0.2, highlight: 0.05, tone: (style.tone ?? 0.45) + 0.05 * (row + 1) }); }
+  });
+  const lead = Array.from({ length: 49 }, (_, i) => bone(i / 48)), heavy = Number((edge * (style.weight ?? 1)).toFixed(2));
+  p.path(`M${lead.map(q => `${q[0].toFixed(2)},${q[1].toFixed(2)}`).join('L')}`, { weight: heavy, category: style.category ?? 'vignette', ink: style.lineInk ?? style.ink });
+  return { feathers, bone };
+}
+
+// An isometric box standing on its bottom vertex `at`: `size` is the length of a top edge, `height` the
+// vertical edge. Three faces back to front, each a knockout hatched along its own edge in `tones` [top, left, right]
+// with `angles` per face; `ink` prints the hatching, `lineInk` the outlines. Returns the three face shapes.
+export function crate(p, { at = [360, 300], size = 100, height = size, tones = [0.15, 0.45, 0.75], angles = [30, 90, -30], mode = 'parallel', outline = 1.1, weight = 1, ink, lineInk = ink, category = 'vignette', ...options } = {}) {
+  const [x, y] = at, c = Math.cos(Math.PI / 6) * size, k = size / 2, h = height;
+  const faces = {
+    top: polygon([[x, y - h], [x - c, y - k - h], [x, y - 2 * k - h], [x + c, y - k - h]]),
+    left: polygon([[x, y], [x - c, y - k], [x - c, y - k - h], [x, y - h]]),
+    right: polygon([[x, y], [x + c, y - k], [x + c, y - k - h], [x, y - h]])
+  };
+  Object.values(faces).forEach((face, i) => {
+    p.shape(face, { tone: 0, outline: Number((outline * weight).toFixed(2)), category, ink: lineInk });
+    if (tones[i] > 0) p.paths(hatch(face, { light: 'none', form: 0, highlight: 0, ...options, mode, tone: tones[i], angle: angles[i] }), { weight, category, clip: `shape-${p.shapes.length - 1}`, ink });
+  });
+  return faces;
 }
 
 export const subjects = { locomotive, eagle, factory, ship, portrait, rocket, server };
