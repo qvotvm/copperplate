@@ -1,8 +1,9 @@
 EB Garamond: Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)
 Abril Fatface: Copyright (c) 2011, TypeTogether (www.type-together.com), with Reserved Font Names "Abril" and "Abril Fatface"
-Pinyon Script: Copyright 2024 The Pinyon Project Authors (https://github.com/SorkinType/Pinyon)
+Pinyon Script: Copyright 2022 The PinyonScript Project Authors (https://github.com/SorkinType/Pinyon)
+Martian Mono: Copyright 2020 The Martian Mono Project Authors (https://github.com/evilmartians/mono)
 
-All three families are licensed under the SIL Open Font License, Version 1.1, reproduced below. Only the latin subsets are bundled as WOFF2.
+All four families are licensed under the SIL Open Font License, Version 1.1, reproduced below. Only the latin subsets are bundled as WOFF2.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
