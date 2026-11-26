@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Box field</title>
+<style>
+  @font-face { font-family: PlateMono; font-style: normal; font-weight: 100 800; src: url(../../assets/fonts/MartianMono-var.woff2) format('woff2'); }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #error { position: absolute; inset: 2em; font: 16px PlateMono, monospace; }
+</style>
+<canvas aria-label="An engraved field of boxes builds; one box closes from its net with lines of code on its face, the face opens into the frame, and the box leaves an empty slot with its slip tab"></canvas>
+<p id="error" hidden></p>
+<!-- Served over http this page loads its modules directly. For file pages, node examples/boxes/build.mjs writes out/boxes/index.html with everything inlined. -->
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<script type="module" src="./scene.mjs"></script>
+</html>

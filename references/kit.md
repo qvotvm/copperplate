@@ -17,6 +17,8 @@ All modules are ES modules with zero third-party dependencies. Coordinates, stro
 | `card.mjs` | result cards for a feed: `FORMATS`, `format`, `phonePx`, `measure`, `fit`, `wrap`, `fitWrap`, `cardFrame`, `statusTrack`; text is measured before it is set, and the layout refuses what it cannot hold. `examples/card/build.mjs` is a complete card in all three formats |
 | `gravure.mjs` | scene-space engraving for WebGL2: `rule`, `engr`, `flatEngr`, `gravureGLSL`, `GRAVURE_DEFAULTS` |
 | `gravure-image.mjs` | engrave a raster with the gravure rulings: `levels`, `lift`, `imageTones`, `imageGravureShader`, `imageGravurePage` |
+| `boxes.mjs` | box field: slots, lifecycle, net fold, particles, face-filling camera, slips and three seekable transitions |
+| `boxes-svg.mjs` | the box field engraved on a plate in isometric drawing |
 
 ## Shapes and shading
 
@@ -83,6 +85,45 @@ Every plate carries a faint deterministic paper grain (`feTurbulence`, fixed see
 ## Animation
 
 `installEngraving(svg, duration)` sorts strokes by category (frame, ornament, panel, vignette, lettering, signature, seal) and gives each category a fixed share of the duration (4, 14, 8, 50, 16, 4 and 4 percent), so the vignette is always the long middle act. Inside a category, time follows the square root of stroke length. Paths use measured length and `stroke-dashoffset`; text uses a measured reveal clip; knockouts appear when their shape starts. `seek(t)` rebuilds state from `t` alone, so backward seeks are exact.
+
+## Boxes
+
+`boxes.mjs` is the renderer-independent core of an engraved field of boxes that build, close, carry a slip on a face and are removed. Every result is a function of its arguments and a seed, with no clock and no `Math.random`, so any frame can be sought in any order. A box is `size` wide (default 1) and stands on the floor y = 0; columns run along +x and rows along +z. Matrices are 4 x 4 and column-major, ready for `Matrix4.fromArray` in three.js.
+
+```js
+const f = field(rows, { columns: 5 });              // rows: { id, created, removed } in seconds
+const now = lifecycle(f, t);                        // [{ id, slot, position, phase, u, solid, cloud }]
+const net = fold(u);                                // six face matrices: flat net at 0, closed box at 1
+const camera = fieldView(f.grid, { aspect: 4 / 5 });
+const fill = facePose({ position: f.grid.slots[22], face: 'front', aspect: 4 / 5 });
+```
+
+- `layout(count, { columns, spacing, size })` sets slots row by row, centred. `field(rows)` gives each box the slot of its place in creation order, ties by id, so later rows never move earlier boxes; a removed box keeps its slot, empty. A row may carry its own `build` and `dissolve` seconds (defaults 0.75 and 0.6).
+- `boxAt(row, t)` and `lifecycle(rows, t)` return `absent`, `building` (u 0..1), `alive`, `dissolving` (u 0..1, `from` how far it was built) or `removed`. `solid` is how much of the closed box shows; `cloud` is true while its particles are in the air. A box removed before it was created, a duplicate id and a non-finite t are refused.
+- `fold(u)` hinges each side on its bottom edge and the lid on the back face, closing front, right, left, back, then the lid (`FOLD` holds the windows). Unfolding is `fold(1 - u)`. `lid(u, { angle })` lifts the lid of a closed box. `FACES` names the six faces with their centre, axes, normal and closed matrix; content on a face reads upright from outside.
+- `particles(seed, count)` scatters points on the shell, more on the edges, each starting in a loose cloud; `particleFrame(cloud, state)` gathers them while building and lifts them away while dissolving.
+- `orbit`, `project`, `facePose`, `fieldView` and `flight` are the camera. `facePose` places it where one face of one box exactly fills a frame of `aspect` at vertical `fov`: `cover` fills the frame and lets the face spill past two edges, `contain` shows the whole face, and `rect` is the part of the face the frame shows (0.8 x 1 for cover at 4:5). `bleed` overscans by a share. `fieldView` frames the whole grid, centred. `flight(from, to, e)` slides the target, scales the distance geometrically and turns the short way.
+- `slip({ id, label, face, content, created, removed })` is a slip-bearing box: the label is the run id, the face carries `lines`, a `mark` or an `image`, and a tab with the label stays in the slot after the box is gone. `slipAt(record, t)` adds `content`, `tab` and `survives`; `tabQuad` lays the tab on the floor in front of the slot.
+- `boxTones(name)` takes paper, ink and second ink from `palette.mjs`, mixes a dim line and gives the face tones. On night paper the lit top carries the most line.
+
+Hops are seekable transitions, each a function of u in 0..1, with their durations and easings in `HOPS`. `hopProgress(t, start, duration)` gives u.
+
+| Hop | Default | What moves |
+|---|---|---|
+| A `faceOpens` | 0.50 s, cubic in-out | the face leaves its box and comes square in front of the camera as a flat full-frame slip; swap to `facePose` at u = 1 and the frame is the same |
+| D `slipDocks` | 0.47 s, cubic in-out | the full slip shrinks into a target rect such as a table row, aspect kept; `still` is true in travel, so draw the content once and move the picture |
+| E `slotReveals` | 0.67 s, quad in then cubic out, 0.2 s overlap | the faces left in the slot withdraw downward (`drop`) while the camera pulls back and up to the field |
+
+`boxes-svg.mjs` engraves the same field on a `Plate` in isometric drawing, without three.js. `boxField(p, rows, t, { view: isoView({ origin, scale }), columns })` draws the footprints, boxes hatched by `crate` in their lit tones, slips on a face (a paper panel, the label over a rule, code lines in Martian Mono), dotted clouds for boxes in the air, and dashed empty slots and tabs in the second ink. `box`, `emptySlot`, `slotTab`, `cloud` and `faceContent` draw one part each. Text is set on a face or the floor through `matrix: [a, b, c, d, e, f]`, which any `Plate.text` call accepts.
+
+```sh
+node --test scripts/boxes.test.mjs
+node examples/boxes/build.mjs
+node scripts/render.mjs out/boxes/plate.html out/boxes/plate.png
+node scripts/render.mjs out/boxes/index.html out/boxes/hop-a.png --width 1080 --height 1350 --time 4.7
+```
+
+`examples/boxes/index.html` is the three.js study. Sample rows build from particles, one box closes from its net with lines of code on its face, hop A opens the face into the frame and hop E leaves the slot empty with its tab. All maths comes from `boxes.mjs`, and the faces are ruled with the gravure GLSL. Served over http the page loads its modules directly; browsers refuse module imports from file pages, so `build.mjs` writes `out/boxes/index.html` with every module and font inline. `window.__seek(t)`, `window.__frame(n)` and `window.__duration` (9 s) work as in the other examples; click or press space to play. three.js r181 is vendored in `examples/boxes/vendor` with its MIT licence.
 
 ## Export
 

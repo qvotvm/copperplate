@@ -128,4 +128,17 @@ node scripts/render.mjs "file://$(pwd)/examples/gravure/index.html?flat=1" out/g
 node scripts/phone-check.mjs out/gravure.mp4 --baseline out/gravure-flat.mp4 --strict --times 0,3,6,9 --out out/gravure-phone
 ```
 
+## Boxes
+
+Build, close, open and remove engraved isometric boxes with the [boxes module](kit/boxes.mjs), in SVG or three.js.
+
+```sh
+node examples/boxes/build.mjs
+node scripts/render.mjs out/boxes/plate.html out/boxes/plate.png
+```
+
+The functions are listed in [references/kit.md](references/kit.md#boxes).
+
+inspired by @instabox_sh
+
 Code and drawings are [MIT](LICENSE). The bundled fonts (EB Garamond, Abril Fatface, Pinyon Script, Martian Mono) retain their [SIL Open Font License](assets/fonts/OFL.txt).
