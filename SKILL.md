@@ -1,6 +1,6 @@
 ---
 name: copperplate
-description: Create vintage engraved stock certificates from a one-line company description, using deterministic code, one or two inks, engine-turned guilloche borders, reversed panels, a fat-face shaded title, and a vignette hatched like a bank-note engraving. Export standalone HTML, SVG, PNG or a silent draw-on MP4. Use for fictional certificate art and security-printing illustrations, not real securities, logos or raster image generation.
+description: Draw copper-plate engravings in deterministic code. Create vintage engraved stock certificates from a one-line company description (one or two inks, engine-turned guilloche borders, reversed panels, a fat-face shaded title, a vignette hatched like a bank-note engraving), engraved vignettes such as a feather or a wing, 16:9 film stills, a WebGL gravure look for moving pictures, an engraving of a photo, and result cards in named palettes. Export standalone HTML, SVG, PNG or a silent draw-on MP4. Use for fictional certificate art, engraved illustrations and security-printing looks, not real securities, logos or raster image generation.
 license: MIT
 metadata:
   compatibility: "Claude Code, Codex and Hermes. Node.js 22+, Chrome or Chromium for audits and PNG, ffmpeg for MP4. No npm dependencies or API keys."
@@ -64,6 +64,12 @@ node scripts/audit.mjs examples/aerial-post/certificate.html
 ```
 
 Do not claim arbitrary natural-language parsing happens inside the JS kit. The agent interprets the prompt and writes the spec and drawing; the kit deterministically engraves them.
+
+## Beyond certificates
+
+- A vignette alone or a 16:9 film still: start from [examples/film-stills/build.mjs](examples/film-stills/build.mjs), which draws `feather()` and `wing()` on a bare `Plate`; read [references/vignettes.md](references/vignettes.md) for the parameters.
+- An engraving of a photo or a render: `node scripts/gravure-image.mjs in.jpg out.html [--mode night|day] [--palette name]`. HTML output needs only Node; PNG output needs Chrome.
+- A result card for a feed or a named look: `kit/card.mjs` and `kit/palette.mjs`, described in [references/kit.md](references/kit.md).
 
 ## Animation and validation
 

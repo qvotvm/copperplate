@@ -14,7 +14,7 @@ All modules are ES modules with zero third-party dependencies. Coordinates, stro
 | `animation.mjs` | deterministic per-stroke schedule with category budgets, and seeking |
 | `export.mjs` | font embedding, standalone SVG/HTML, four-plate demo |
 | `palette.mjs` | named looks, one paper and two inks each: `PALETTES`, `palette`, `luminance`, `contrast`, `brandInk` |
-| `card.mjs` | result cards for a feed: `FORMATS`, `format`, `phonePx`, `measure`, `fit`, `wrap`, `fitWrap`, `cardFrame`; text is measured before it is set, and the layout refuses what it cannot hold |
+| `card.mjs` | result cards for a feed: `FORMATS`, `format`, `phonePx`, `measure`, `fit`, `wrap`, `fitWrap`, `cardFrame`, `statusTrack`; text is measured before it is set, and the layout refuses what it cannot hold. `examples/card/build.mjs` is a complete card in all three formats |
 | `gravure.mjs` | scene-space engraving for WebGL2: `rule`, `engr`, `flatEngr`, `gravureGLSL`, `GRAVURE_DEFAULTS` |
 | `gravure-image.mjs` | engrave a raster with the gravure rulings: `levels`, `lift`, `imageTones`, `imageGravureShader`, `imageGravurePage` |
 
@@ -76,7 +76,7 @@ Fonts: EB Garamond 400/700, Abril Fatface, Pinyon Script, and Martian Mono (vari
 
 `spec.ink` picks the main ink (`navy`, `green`, `brown`, `oxblood`, `black`). `spec.ink2` optionally prints the band, panels and frames in a second ink, the way two-colour certificates put the lathe work in colour and the title and vignette in black: for that look use `ink: 'black', ink2: 'navy'`. `spec.paper: 'night'` reverses the sheet: dark paper, pale ink.
 
-A `Plate` built directly takes its three tones by name from `kit/palette.mjs`: `new Plate({ palette: 'box' })`. The presets are `bond` (cream stock, blue-black line, oxblood, the default card look), `night` (deep indigo, ivory line, brass), `box` (indigo, ivory line, warm brass), `frost` (lavender line on the deepest indigo, ivory accent) and `ledger` (ivory page, indigo line, burnt brass). `ink`, `ink2` or `paper` given next to `palette` override that tone. Recolouring a finished card is a one-word change: the drawing calls stay the same and only the colours in the SVG differ. `palette(name)` returns a copy to spread into other options; `contrast(a, b)` is the WCAG ratio, and every preset keeps the line ink at 7 or more and the second ink at 3 or more against its paper.
+A `Plate` built directly takes its three tones by name from `kit/palette.mjs`: `new Plate({ palette: 'box' })`. The presets are `bond` (cream stock, blue-black line, oxblood, the default card look), `night` (deep indigo, ivory line, brass), `box` (indigo, ivory line, warm brass: the cool box field), `frost` (lavender line on the deepest indigo, ivory accent) and `ledger` (ivory page, indigo line, burnt brass). `ink`, `ink2` or `paper` given next to `palette` override that tone. Recolouring a finished card is a one-word change: the drawing calls stay the same and only the colours in the SVG differ. `palette(name)` returns a copy to spread into other options; `contrast(a, b)` is the WCAG ratio, and every preset keeps the line ink at 7 or more and the second ink at 3 or more against its paper.
 
 Every plate carries a faint deterministic paper grain (`feTurbulence`, fixed seed, alpha 0.05). A `press` filter (dilate 0.08 units, no blur) is available with `press: true` and off by default, because it softens previews at 1x. Both are SVG filters on vector geometry, not raster artwork; `grain: false` turns the grain off. The audit measures the plate without them.
 
