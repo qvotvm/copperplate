@@ -12,5 +12,6 @@ export async function build(source, output) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (!process.argv[2]) { console.error('Usage: node scripts/build.mjs spec.json|design.mjs [output/base]'); process.exit(1); }
-  await build(process.argv[2], process.argv[3]);
+  try { const r = await build(process.argv[2], process.argv[3]); console.error(`open ${r.html}`); }
+  catch (e) { console.error(e.code === 'ENOENT' ? `File not found: ${process.argv[2]}` : e.message); process.exit(1); }
 }

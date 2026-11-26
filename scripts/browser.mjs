@@ -46,6 +46,7 @@ export async function browser({ width = 1600, height = 1000, scale = 1 } = {}) {
       return result.result.value;
     };
     const open = async file => {
+      if (!String(file).startsWith('file:') && !existsSync(file)) throw new Error(`File not found: ${file}`);
       const url = String(file).startsWith('file:') ? new URL(file).href : pathToFileURL(resolve(file)).href;
       await send('Page.navigate', { url });
       for (let i = 0; i < 200; i++) {

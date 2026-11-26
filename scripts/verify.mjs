@@ -7,7 +7,7 @@ import { audit } from './audit.mjs';
 import { browser, findChrome } from './browser.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 if (!findChrome()) {
-  console.log('SKIP browser verification and gravure stills: Chrome not found. Set CHROME_PATH to enable them.');
+  console.log('NOT VERIFIED: Chrome not found, so no browser audit and no gravure stills ran. Set CHROME_PATH and run again.'); process.exitCode = 2;
   mkdirSync(resolve(root, 'out'), { recursive: true });
   writeFileSync(resolve(root, 'out/verification.json'), JSON.stringify({ skipped: true, reason: 'Chrome not found' }, null, 2) + '\n');
 } else {

@@ -48,5 +48,9 @@ export async function audit(file, { out } = {}) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (!process.argv[2]) { console.error('Usage: node scripts/audit.mjs certificate.html [--out report.json]'); process.exit(1); }
-  const r = await audit(process.argv[2], { out: process.argv[3] === '--out' ? process.argv[4] : undefined }); if (!r.pass) process.exitCode = 1;
+  try {
+    const r = await audit(process.argv[2], { out: process.argv[3] === '--out' ? process.argv[4] : undefined });
+    console.error(`${r.pass ? 'pass' : 'FAIL: ' + r.failures.join(', ')} · title ${r.titleInk} · vignette ${r.vignetteInk} · border ${r.borderInk} · body ${r.bodyInk}`);
+    if (!r.pass) process.exitCode = 1;
+  } catch (e) { console.error(e.message); process.exit(1); }
 }

@@ -18,6 +18,7 @@ export function imageSize(buf) {
 
 const [input, output, ...args] = process.argv.slice(2);
 if (!input || !output) { console.error('Usage: node scripts/gravure-image.mjs in.png out.png|out.html [--mode night|day] [--palette name] [--height 1080] [--width W] [--no-lift]'); process.exit(1); }
+try {
 const opt = { height: 1080, lift: true };
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--no-lift') opt.lift = false;
@@ -38,3 +39,4 @@ else {
     console.log(JSON.stringify({ output, width, height: opt.height, lift: opt.lift }));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
+} catch (e) { console.error(e.code === 'ENOENT' ? `File not found: ${e.path ?? input}` : e.message); process.exit(1); }

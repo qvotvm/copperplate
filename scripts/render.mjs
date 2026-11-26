@@ -40,10 +40,12 @@ export async function render(file, output, { duration, fps = 30, width = 1600, h
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [file, output, ...args] = process.argv.slice(2), options = {};
   if (!file || !output) { console.error('Usage: node scripts/render.mjs page.html output.png|output.mp4 [--width 1920 --height 1080 --scale 2 --fps 30 --duration 28 --time 4]'); process.exit(1); }
-  for (let i = 0; i < args.length; i++) {
-    if (!['--width', '--height', '--scale', '--fps', '--duration', '--time'].includes(args[i])) throw new Error(`Unknown option ${args[i]}`);
-    const key = args[i].slice(2); options[key] = Number(args[++i]);
-    if (!Number.isFinite(options[key])) throw new Error(`Invalid ${key}`);
-  }
-  await render(file, output, options);
+  try {
+    for (let i = 0; i < args.length; i++) {
+      if (!['--width', '--height', '--scale', '--fps', '--duration', '--time'].includes(args[i])) throw new Error(`Unknown option ${args[i]}`);
+      const key = args[i].slice(2); options[key] = Number(args[++i]);
+      if (!Number.isFinite(options[key])) throw new Error(`Invalid ${key}`);
+    }
+    await render(file, output, options);
+  } catch (e) { console.error(e.code === 'ENOENT' && e.syscall?.startsWith('spawn') ? 'ffmpeg not found. Install ffmpeg or set FFMPEG_PATH.' : e.message); process.exit(1); }
 }
